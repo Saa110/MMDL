@@ -34,25 +34,30 @@ class MultiModalWBModel(nn.Module):
             try:
                 from efficientnet_pytorch import EfficientNet
                 self.cnn = EfficientNet.from_pretrained('efficientnet-b0')
-                # Remove classification head
+                # Remove classification head - EfficientNet already does global pooling
                 self.cnn._fc = nn.Identity()
                 cnn_feature_dim = 1280
+                # EfficientNet outputs [B, 1280] directly (already pooled and flattened)
+                self.use_pooling = False
             except ImportError:
                 print("efficientnet_pytorch not found, using ResNet50")
                 resnet = models.resnet50(pretrained=True)
                 self.cnn = nn.Sequential(*list(resnet.children())[:-1])
                 cnn_feature_dim = 2048
+                self.use_pooling = True
         elif CNN_BACKBONE == 'resnet50':
             resnet = models.resnet50(pretrained=True)
             self.cnn = nn.Sequential(*list(resnet.children())[:-1])
             cnn_feature_dim = 2048
+            self.use_pooling = True
         else:
             # Default: ResNet50
             resnet = models.resnet50(pretrained=True)
             self.cnn = nn.Sequential(*list(resnet.children())[:-1])
             cnn_feature_dim = 2048
+            self.use_pooling = True
         
-        # Global average pooling
+        # Global average pooling (only needed for ResNet, not EfficientNet)
         self.cnn_pool = nn.AdaptiveAvgPool2d(1)
         self.cnn_flatten = nn.Flatten()
         
@@ -104,9 +109,13 @@ class MultiModalWBModel(nn.Module):
             output: Normalized predictions [B, 2] where [0]=Mired, [1]=Tint
         """
         # 1. Visual Path
-        vis_feats = self.cnn(img)  # [B, C, H, W]
-        vis_feats = self.cnn_pool(vis_feats)  # [B, C, 1, 1]
-        vis_feats = self.cnn_flatten(vis_feats)  # [B, C]
+        vis_feats = self.cnn(img)  # EfficientNet: [B, 1280], ResNet: [B, C, H, W]
+        
+        # Apply pooling only if needed (ResNet outputs 4D, EfficientNet outputs 2D)
+        if self.use_pooling:
+            vis_feats = self.cnn_pool(vis_feats)  # [B, C, 1, 1]
+            vis_feats = self.cnn_flatten(vis_feats)  # [B, C]
+        
         vis_feats = self.cnn_proj(vis_feats)  # [B, CNN_FEATURE_DIM]
         
         # 2. Metadata Path

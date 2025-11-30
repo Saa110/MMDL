@@ -66,7 +66,36 @@ def main():
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     print(f"Using device: {device}")
     
-    # Load validation dataset
+    # Load model first to get the number of cameras used during training
+    print(f"Loading model from {MODEL_SAVE_PATH}...")
+    if not os.path.exists(MODEL_SAVE_PATH):
+        raise FileNotFoundError(f"Model not found at {MODEL_SAVE_PATH}. Please train the model first.")
+    
+    # Load checkpoint with weights_only=False for PyTorch 2.6+ compatibility
+    # (checkpoint contains numpy objects from training history)
+    checkpoint = torch.load(MODEL_SAVE_PATH, map_location=device, weights_only=False)
+    
+    # Get number of cameras from checkpoint (trained model)
+    # The camera_embedding shape tells us how many cameras were used during training
+    if 'model_state_dict' in checkpoint:
+        camera_embedding_shape = checkpoint['model_state_dict']['camera_embedding.weight'].shape
+        num_cameras = camera_embedding_shape[0]
+        print(f"Model was trained with {num_cameras} camera embeddings")
+    else:
+        # Fallback: use training dataset to get num_cameras
+        print("Warning: Could not determine num_cameras from checkpoint, using training dataset...")
+        train_dataset = WhiteBalanceDataset(
+            TRAIN_CSV, TRAIN_IMAGE_DIR,
+            transform=None,
+            is_training=True
+        )
+        num_cameras = train_dataset.num_cameras
+    
+    # Create model with the same number of cameras as training
+    model = MultiModalWBModel(num_cameras=num_cameras).to(device)
+    model.load_state_dict(checkpoint['model_state_dict'])
+    
+    # Now load validation dataset
     print("Loading validation dataset...")
     val_dataset = WhiteBalanceDataset(
         VAL_CSV, VAL_IMAGE_DIR,
@@ -76,19 +105,8 @@ def main():
     
     val_loader = DataLoader(
         val_dataset, batch_size=BATCH_SIZE, shuffle=False,
-        num_workers=4, pin_memory=True
+        num_workers=0, pin_memory=False  # macOS compatibility
     )
-    
-    # Load model
-    print(f"Loading model from {MODEL_SAVE_PATH}...")
-    if not os.path.exists(MODEL_SAVE_PATH):
-        raise FileNotFoundError(f"Model not found at {MODEL_SAVE_PATH}. Please train the model first.")
-    
-    checkpoint = torch.load(MODEL_SAVE_PATH, map_location=device)
-    num_cameras = val_dataset.num_cameras
-    
-    model = MultiModalWBModel(num_cameras=num_cameras).to(device)
-    model.load_state_dict(checkpoint['model_state_dict'])
     print(f"Model loaded. Validation MAE: {checkpoint.get('val_mae', 'N/A')}")
     
     # Generate predictions

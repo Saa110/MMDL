@@ -73,11 +73,12 @@ class WhiteBalanceDataset(Dataset):
     
     def _load_16bit_tiff(self, image_path):
         """
-        Load 16-bit TIFF image preserving radiometric fidelity.
+        Load TIFF image preserving radiometric fidelity.
         CRITICAL: Use tifffile, not OpenCV or PIL for 16-bit images!
+        Handles both 8-bit and 16-bit images gracefully.
         """
         try:
-            # Use tifffile to preserve 16-bit data
+            # Use tifffile to preserve data fidelity
             img = tifffile.imread(image_path)
             
             # Handle different image shapes
@@ -86,8 +87,19 @@ class WhiteBalanceDataset(Dataset):
             elif len(img.shape) == 3 and img.shape[2] > 3:  # RGBA or more channels
                 img = img[:, :, :3]  # Take first 3 channels
             
-            # Normalize to [0, 1] by dividing by 65535
-            img = img.astype(np.float32) / 65535.0
+            # Normalize to [0, 1] based on dtype
+            if img.dtype == np.uint16:
+                # 16-bit image: normalize by 65535
+                img = img.astype(np.float32) / 65535.0
+            elif img.dtype == np.uint8:
+                # 8-bit image: normalize by 255
+                # Note: Some images may have been preprocessed to 8-bit
+                img = img.astype(np.float32) / 255.0
+            else:
+                # Other dtype: normalize by max value
+                img = img.astype(np.float32)
+                if img.max() > 1.0:
+                    img = img / img.max()
             
             # Ensure values are in [0, 1]
             img = np.clip(img, 0.0, 1.0)

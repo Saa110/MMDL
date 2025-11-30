@@ -150,6 +150,27 @@ def validate(model, dataloader, criterion, device):
     return avg_loss, temp_mae, tint_mae
 
 
+class TransformDataset(torch.utils.data.Dataset):
+    """
+    Wrapper dataset that applies transforms to base dataset.
+    Must be defined at module level (not inside main()) for multiprocessing.
+    """
+    def __init__(self, base_dataset, indices, transform):
+        self.base_dataset = base_dataset
+        self.indices = indices
+        self.transform = transform
+    
+    def __len__(self):
+        return len(self.indices)
+    
+    def __getitem__(self, idx):
+        sample = self.base_dataset[self.indices[idx]]
+        if self.transform and 'image' in sample:
+            # Apply transform to image (already a float32 tensor)
+            sample['image'] = self.transform(sample['image'])
+        return sample
+
+
 def main():
     # Create output directory
     os.makedirs(OUTPUT_DIR, exist_ok=True)
@@ -187,23 +208,7 @@ def main():
     )
     
     # Create datasets with proper transforms
-    # We'll use a wrapper to apply transforms
-    class TransformDataset(torch.utils.data.Dataset):
-        def __init__(self, base_dataset, indices, transform):
-            self.base_dataset = base_dataset
-            self.indices = indices
-            self.transform = transform
-        
-        def __len__(self):
-            return len(self.indices)
-        
-        def __getitem__(self, idx):
-            sample = self.base_dataset[self.indices[idx]]
-            if self.transform and 'image' in sample:
-                # Apply transform to image (already a float32 tensor)
-                sample['image'] = self.transform(sample['image'])
-            return sample
-    
+    # TransformDataset is now defined at module level for multiprocessing compatibility
     train_dataset = TransformDataset(
         full_dataset, train_indices.indices,
         get_transforms(is_training=True)
@@ -214,13 +219,15 @@ def main():
     )
     
     # DataLoaders
+    # Note: On macOS, multiprocessing uses 'spawn' which requires picklable objects
+    # Set num_workers=0 if you encounter pickling issues, or ensure classes are at module level
     train_loader = DataLoader(
         train_dataset, batch_size=BATCH_SIZE, shuffle=True,
-        num_workers=4, pin_memory=True
+        num_workers=0, pin_memory=False  # Set to 0 for macOS compatibility
     )
     val_loader = DataLoader(
         val_dataset, batch_size=BATCH_SIZE, shuffle=False,
-        num_workers=4, pin_memory=True
+        num_workers=0, pin_memory=False  # Set to 0 for macOS compatibility
     )
     
     # Model - get num_cameras from full_dataset
