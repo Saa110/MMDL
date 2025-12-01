@@ -34,13 +34,15 @@ METADATA_FEATURES = [
     'focalLength',
     'isoSpeedRating',
     'shutterSpeed',
-    'grayscale'
+    'grayscale',
+    'currTemp',  # As Shot WB - important reference point
+    'currTint'   # As Shot WB - important reference point
 ]
 
 # Model architecture
 CNN_BACKBONE = 'efficientnet_b0'  # or 'resnet50', 'mobilenet_v2'
 CNN_FEATURE_DIM = 1280  # EfficientNet-B0 output
-METADATA_DIM = len(METADATA_FEATURES)
+METADATA_DIM = len(METADATA_FEATURES)  # Now includes currTemp and currTint
 CAMERA_EMBEDDING_DIM = 16
 METADATA_HIDDEN_DIM = 64
 FUSION_HIDDEN_DIM = 256

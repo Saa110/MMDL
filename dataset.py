@@ -192,6 +192,23 @@ class WhiteBalanceDataset(Dataset):
         else:
             metadata.append(0.0)
         
+        # As Shot WB: currTemp and currTint (important reference point)
+        # Normalize currTemp using Mired transformation (same as target Temperature)
+        if 'currTemp' in self.df.columns:
+            curr_temp_kelvin = float(row['currTemp'])
+            curr_temp_normalized = normalize_temperature(curr_temp_kelvin)
+            metadata.append(curr_temp_normalized)
+        else:
+            metadata.append(0.5)  # Default to middle of range
+        
+        # Normalize currTint (same as target Tint)
+        if 'currTint' in self.df.columns:
+            curr_tint = float(row['currTint'])
+            curr_tint_normalized = normalize_tint(curr_tint)
+            metadata.append(curr_tint_normalized)
+        else:
+            metadata.append(0.5)  # Default to middle of range
+        
         metadata = np.array(metadata, dtype=np.float32)
         
         # Camera embedding index
@@ -208,9 +225,11 @@ class WhiteBalanceDataset(Dataset):
         
         # Add labels if training
         if self.is_training:
-            if 'currTemp' in row and 'currTint' in row:
-                temp_kelvin = float(row['currTemp'])
-                tint = float(row['currTint'])
+            # CRITICAL FIX: Use Temperature and Tint as targets, not currTemp/currTint
+            # currTemp and currTint are "As Shot WB" input features, not targets!
+            if 'Temperature' in row and 'Tint' in row:
+                temp_kelvin = float(row['Temperature'])
+                tint = float(row['Tint'])
                 
                 # Normalize targets
                 temp_normalized = normalize_temperature(temp_kelvin)
